@@ -134,4 +134,94 @@ if page == "Notebook":
                     (question, answer)
                 )
                 conn.commit()
-                st.success("Answer saved!")
+                st.success("Answer saved!") 
+                
+# SOURCES PAGE
+if page == "Sources":
+    st.header("📚 Your Sources")
+
+    uploaded = st.file_uploader(
+        "Upload PDF documents",
+        type=["pdf"],
+        accept_multiple_files=True
+    )
+
+    if st.button("Import Sources"):
+        if uploaded:
+            for file in uploaded:
+                content = extract_pdf(file)
+                conn.execute(
+                    "INSERT INTO sources(name,content) VALUES(?,?)",
+                    (file.name, content)
+                )
+            conn.commit()
+            st.success("Sources imported!")
+            st.rerun()
+
+    for name, content in get_sources():
+        with st.expander(name):
+            st.write(content[:1500])
+
+
+# STUDIO PAGE
+if page == "Studio":
+    st.header("✨ AI Studio")
+
+    sources = get_sources()
+
+    tool = st.selectbox(
+        "Choose a learning tool",
+        [
+            "Summary",
+            "Study Guide",
+            "Flashcards",
+            "Quiz",
+            "Mind Map"
+        ]
+    )
+
+    if st.button("Generate"):
+        if not sources:
+            st.warning("Upload sources first.")
+        else:
+            context = "\n\n".join(
+                f"{name}\n{content[:12000]}"
+                for name, content in sources
+            )
+
+            with st.spinner("Creating your material..."):
+                result = ai_response(f"""
+                Create a {tool} using only these sources.
+
+                Include accurate information.
+                Do not invent facts.
+
+                SOURCES:
+                {context}
+                """)
+
+            st.markdown("### Your generated material")
+            st.markdown(result)
+
+            st.download_button(
+                "Download",
+                result,
+                file_name=f"{tool.lower().replace(' ', '_')}.md"
+            )
+
+
+# NOTES PAGE
+if page == "My Notes":
+    st.header("📒 My Saved Notes")
+
+    notes = conn.execute(
+        "SELECT title,content FROM notes ORDER BY id DESC"
+    ).fetchall()
+
+    if not notes:
+        st.info("No saved notes yet.")
+
+    for title, content in notes:
+        with st.expander(title):
+            st.markdown(content)
+
