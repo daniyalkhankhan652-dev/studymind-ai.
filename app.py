@@ -4,9 +4,6 @@ import os
 import fitz
 import sqlite3
 from google import genai
-from dotenv import load_dotenv
-
-load_dotenv()
 
 st.set_page_config(
     page_title="StudyMind AI",
@@ -14,33 +11,33 @@ st.set_page_config(
     layout="wide"
 )
 
-# AI CONFIGURATION
+# GEMINI CONFIGURATION
 API_KEY = st.secrets.get(
     "GEMINI_API_KEY",
     os.getenv("GEMINI_API_KEY", "")
 )
 
-if API_KEY:
-    client = genai.Client(api_key=API_KEY)
-else:
-    client = None
+client = genai.Client(api_key=API_KEY) if API_KEY else None
 
 # DATABASE
 conn = sqlite3.connect("studymind.db", check_same_thread=False)
+
 conn.execute("""
 CREATE TABLE IF NOT EXISTS sources (
-    id INTEGER PRIMARY KEY,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT,
     content TEXT
 )
 """)
+
 conn.execute("""
 CREATE TABLE IF NOT EXISTS notes (
-    id INTEGER PRIMARY KEY,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
     title TEXT,
     content TEXT
 )
 """)
+
 conn.commit()
 
 # DESIGN
@@ -69,6 +66,7 @@ h1, h2, h3 {
 with st.sidebar:
     st.title("🧠 StudyMind AI")
     st.caption("Your AI research assistant")
+
     page = st.radio(
         "Navigation",
         ["Notebook", "Sources", "Studio", "My Notes"]
@@ -77,33 +75,46 @@ with st.sidebar:
 st.title("🧠 StudyMind AI")
 st.caption("Research smarter. Learn faster.")
 
-# DOCUMENT UPLOAD
-def extract_pdf(file):
-    pdf = fitz.open(stream=file.read(), filetype="pdf")
-    return "\n".join(p.get_text() for p in pdf)
+# AI FUNCTION
+def ai_response(prompt):
+    if not client:
+        return "Please add your Gemini API key in Streamlit Secrets."
 
+    response = client.models.generate_content(
+        model="gemini-2.0-flash",
+        contents=prompt
+    )
+
+    return response.text or "No response generated."
+
+# PDF READER
+def extract_pdf(file):
+    pdf = fitz.open(
+        stream=file.read(),
+        filetype="pdf"
+    )
+
+    return "\n".join(
+        page.get_text() for page in pdf
+    )
+
+# SOURCES
 def get_sources():
     return conn.execute(
         "SELECT name, content FROM sources"
     ).fetchall()
 
-def ai_response(prompt):
-    if not client:
-        return "Please add your Gemini API key in Streamlit Secrets."
-    response = client.models.generate_content(
-        model="gemini-2.5-flash",
-        contents=prompt
-    )
-    return response.text
-
+# NOTEBOOK PAGE
 if page == "Notebook":
-    st.header("Welcome to your notebook")
-    st.write("Upload your learning materials and chat with AI.")
+    st.header("💬 AI Research Chat")
 
-    question = st.chat_input("Ask your notebook anything...")
+    sources = get_sources()
+
+    question = st.chat_input(
+        "Ask your notebook anything..."
+    )
 
     if question:
-        sources = get_sources()
         if not sources:
             st.warning("Upload a source first.")
         else:
@@ -113,29 +124,33 @@ if page == "Notebook":
             )
 
             with st.spinner("Thinking..."):
-                answer = ai_response(f"""
-                Answer using only these documents.
-                Cite sources by their names.
-                If information is missing, say so.
+                try:
+                    answer = ai_response(f"""
+Answer using only the supplied documents.
+Cite sources by their names.
+If information is missing, say so.
 
-                DOCUMENTS:
-                {context}
+DOCUMENTS:
+{context}
 
-                QUESTION:
-                {question}
-                """)
+QUESTION:
+{question}
+""")
 
-            st.markdown("### Answer")
-            st.write(answer)
+                    st.markdown("### Answer")
+                    st.write(answer)
 
-            if st.button("Save answer"):
-                conn.execute(
-                    "INSERT INTO notes(title,content) VALUES(?,?)",
-                    (question, answer)
-                )
-                conn.commit()
-                st.success("Answer saved!") 
-                
+                    if st.button("📌 Save answer"):
+                        conn.execute(
+                            "INSERT INTO notes(title,content) VALUES(?,?)",
+                            (question, answer)
+                        )
+                        conn.commit()
+                        st.success("Answer saved!")
+
+                except Exception as e:
+                    st.error(f"AI Error: {e}")
+
 # SOURCES PAGE
 if page == "Sources":
     st.header("📚 Your Sources")
@@ -149,19 +164,25 @@ if page == "Sources":
     if st.button("Import Sources"):
         if uploaded:
             for file in uploaded:
-                content = extract_pdf(file)
-                conn.execute(
-                    "INSERT INTO sources(name,content) VALUES(?,?)",
-                    (file.name, content)
-                )
+                try:
+                    content = extract_pdf(file)
+
+                    conn.execute(
+                        "INSERT INTO sources(name,content) VALUES(?,?)",
+                        (file.name, content)
+                    )
+
+                except Exception as e:
+                    st.error(f"{file.name}: {e}")
+
             conn.commit()
             st.success("Sources imported!")
             st.rerun()
 
     for name, content in get_sources():
-        with st.expander(name):
+        with st.expander("📄 " + name):
             st.write(content[:1500])
-
+            st.caption(f"{len(content)} characters")
 
 # STUDIO PAGE
 if page == "Studio":
@@ -185,30 +206,35 @@ if page == "Studio":
             st.warning("Upload sources first.")
         else:
             context = "\n\n".join(
-                f"{name}\n{content[:12000]}"
+                f"Source: {name}\n{content[:12000]}"
                 for name, content in sources
             )
 
             with st.spinner("Creating your material..."):
-                result = ai_response(f"""
-                Create a {tool} using only these sources.
+                try:
+                    result = ai_response(f"""
+Create a detailed {tool} using only these sources.
 
-                Include accurate information.
-                Do not invent facts.
+Do not invent facts.
 
-                SOURCES:
-                {context}
-                """)
+SOURCES:
+{context}
+""")
 
-            st.markdown("### Your generated material")
-            st.markdown(result)
+                    st.session_state["generated"] = result
 
-            st.download_button(
-                "Download",
-                result,
-                file_name=f"{tool.lower().replace(' ', '_')}.md"
-            )
+                except Exception as e:
+                    st.error(f"AI Error: {e}")
 
+    if "generated" in st.session_state:
+        st.markdown("### Your generated material")
+        st.markdown(st.session_state["generated"])
+
+        st.download_button(
+            "⬇️ Download",
+            st.session_state["generated"],
+            file_name="study_material.md"
+        )
 
 # NOTES PAGE
 if page == "My Notes":
@@ -225,3 +251,5 @@ if page == "My Notes":
         with st.expander(title):
             st.markdown(content)
 
+st.divider()
+st.caption("StudyMind AI | Powered by Gemini 2.0 Flash")
