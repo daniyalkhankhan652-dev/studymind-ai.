@@ -81,7 +81,7 @@ def ai_response(prompt):
         return "Please add your Gemini API key in Streamlit Secrets."
 
     response = client.models.generate_content(
-        model="gemini-3.0-flash",
+        model="gemini-2.5-flash",
         contents=prompt
     )
 
