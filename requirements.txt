@@ -1,0 +1,11 @@
+
+streamlit
+google-genai
+python-dotenv
+pymupdf
+python-docx
+beautifulsoup4
+requests
+scikit-learn
+numpy
+gTTS
